@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext'
 import SendMessageModal from '../components/SendMessageModal'
+import { AttachmentLinks } from '../components/Attachments'
 import styles from './Admin.module.css'
 
 function fmtDate(s) { return s ? new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—' }
@@ -153,7 +154,7 @@ export default function Admin() {
           {messages.length === 0 ? <div className="empty">No messages yet</div> : (
             <table>
               <thead>
-                <tr><th>Date</th><th>From</th><th>To</th><th>Subject</th><th>Attachment</th></tr>
+                <tr><th>Date</th><th>From</th><th>To</th><th>Subject</th><th>Files</th></tr>
               </thead>
               <tbody>
                 {messages.map(m => (
@@ -162,7 +163,7 @@ export default function Admin() {
                     <td>{m.sender_name || '—'}</td>
                     <td>{m.recipient_name || '—'}</td>
                     <td>{m.subject}</td>
-                    <td>{m.attachment_name ? `📎 ${m.attachment_name}` : '—'}</td>
+                    <td>{m.attachments?.length ? <AttachmentLinks attachments={m.attachments} compact /> : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -171,7 +172,7 @@ export default function Admin() {
         </div>
       )}
 
-      {showModal && <SendMessageModal onClose={() => setShowModal(false)} />}
+      {showModal && <SendMessageModal onClose={() => setShowModal(false)} onSent={() => apiFetch('GET', '/admin/messages').then(setMessages).catch(() => {})} />}
     </div>
   )
 }

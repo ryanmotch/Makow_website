@@ -36,9 +36,30 @@ export function AuthProvider({ children }) {
       opts.body = body
     }
     const res = await fetch(API + path, opts)
-    const json = await res.json()
-    if (!res.ok) throw Object.assign(new Error(json.error || 'Request failed'), { status: res.status })
+    // Errors from the hosting layer (e.g. 413 Payload Too Large) may not be JSON.
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      const fallback = res.status === 413 ? 'The attached files are too large.' : 'Request failed'
+      throw Object.assign(new Error(json.error || fallback), { status: res.status })
+    }
     return json
+  }, [token])
+
+  // Fetches an authenticated file and saves it in the browser under fileName.
+  const apiDownload = useCallback(async (path, fileName) => {
+    const res = await fetch(API + path, { headers: { Authorization: token ? `Bearer ${token}` : '' } })
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}))
+      throw Object.assign(new Error(json.error || 'Download failed'), { status: res.status })
+    }
+    const url = URL.createObjectURL(await res.blob())
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fileName
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }, [token])
 
   // Pull a fresh token so is_paid reflects the DB (e.g. after paying or cancelling).
@@ -57,7 +78,7 @@ export function AuthProvider({ children }) {
   useEffect(() => { if (hasToken) refresh() }, [hasToken]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, apiFetch, refresh }}>
+    <AuthContext.Provider value={{ user, token, login, logout, apiFetch, apiDownload, refresh }}>
       {children}
     </AuthContext.Provider>
   )

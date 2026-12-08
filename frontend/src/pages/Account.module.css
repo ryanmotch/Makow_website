@@ -42,13 +42,7 @@
 .msgDetailMeta { color: #6B6B6B; font-size: 0.85rem; padding-bottom: 1rem; border-bottom: 1px solid #E4E2DE; margin-bottom: 1rem; }
 .msgDetailBody { color: #3A3A3A; line-height: 1.75; white-space: pre-wrap; }
 .msgLink { display: inline-block; color: #C8171A; margin-top: 0.8rem; font-size: 0.9rem; text-decoration: underline; }
-.attachBtn {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: #F5F4F2; border: 1px solid #E4E2DE; border-radius: 3px;
-  padding: 6px 12px; font-size: 0.85rem; cursor: pointer;
-  margin-top: 0.8rem; font-family: inherit; transition: border-color 0.15s;
-}
-.attachBtn:hover { border-color: #C8171A; }
+.attachCount { margin-right: 0.6rem; }
 
 .archivePromo {
   display: flex;

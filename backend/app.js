@@ -5,7 +5,7 @@ const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const fetch = require('node-fetch');
 const Stripe = require('stripe');
-const { getDb, query, run } = require('./db');
+const { getDb, query, run, transaction } = require('./db');
 
 const app = express();
 const JWT_SECRET = process.env.JWT_SECRET || 'makow-genealogy-secret-2024';
@@ -23,7 +23,27 @@ app.use((req, res, next) => {
   getDb().then(() => next()).catch(next);
 });
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+// Message attachments. Vercel functions reject request bodies over 4.5 MB, so
+// the whole upload (all files together) is capped just under that.
+const MAX_ATTACHMENTS = 5;
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_ATTACHMENT_BYTES, files: MAX_ATTACHMENTS },
+});
+
+// Turns multer's limit errors into a JSON 400 instead of Express's HTML 500.
+function uploadAttachments(req, res, next) {
+  upload.array('attachments', MAX_ATTACHMENTS)(req, res, err => {
+    if (!err) return next();
+    const messages = {
+      LIMIT_FILE_SIZE: 'Attachments can be at most 4 MB in total.',
+      LIMIT_FILE_COUNT: `You can attach at most ${MAX_ATTACHMENTS} files.`,
+      LIMIT_UNEXPECTED_FILE: `You can attach at most ${MAX_ATTACHMENTS} files.`,
+    };
+    res.status(400).json({ error: messages[err.code] || 'Could not read the attached files.' });
+  });
+}
 
 // Auth middleware
 function auth(req, res, next) {
@@ -236,24 +256,62 @@ app.post('/api/contact', async (req, res) => {
 
 // ── MESSAGES ──────────────────────────────────────────────────────────────────
 
+// Message columns without the legacy attachment_data blob.
+const MSG_COLS = 'm.id, m.sender_id, m.recipient_id, m.subject, m.body, m.link, m.is_read, m.created_at';
+
+// Adds an `attachments` array (metadata only, no file bytes) to each message.
+async function withAttachments(msgs) {
+  if (!msgs.length) return msgs;
+  const rows = await query(
+    'SELECT id, message_id, file_name, mime_type, size FROM message_attachments WHERE message_id = ANY(?) ORDER BY id',
+    [msgs.map(m => m.id)]
+  );
+  const byMessage = {};
+  for (const { message_id, ...a } of rows) (byMessage[message_id] ||= []).push(a);
+  return msgs.map(m => ({ ...m, attachments: byMessage[m.id] || [] }));
+}
+
 app.get('/api/messages/inbox', auth, async (req, res) => {
   const msgs = await query(
-    `SELECT m.*, u.name as sender_name FROM messages m
+    `SELECT ${MSG_COLS}, u.name as sender_name FROM messages m
      LEFT JOIN users u ON u.id = m.sender_id
      WHERE m.recipient_id = ? ORDER BY m.created_at DESC`,
     [req.user.id]
   );
-  res.json(msgs);
+  res.json(await withAttachments(msgs));
 });
 
 app.get('/api/messages/sent', auth, async (req, res) => {
   const msgs = await query(
-    `SELECT m.*, u.name as recipient_name FROM messages m
+    `SELECT ${MSG_COLS}, u.name as recipient_name FROM messages m
      LEFT JOIN users u ON u.id = m.recipient_id
      WHERE m.sender_id = ? ORDER BY m.created_at DESC`,
     [req.user.id]
   );
-  res.json(msgs);
+  res.json(await withAttachments(msgs));
+});
+
+// Download one attachment. Only the message's sender, its recipient, or an admin may.
+app.get('/api/messages/attachments/:id', auth, async (req, res) => {
+  const id = parseInt(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid attachment' });
+  const rows = await query(
+    `SELECT a.file_name, a.data, m.sender_id, m.recipient_id
+     FROM message_attachments a JOIN messages m ON m.id = a.message_id
+     WHERE a.id = ?`,
+    [id]
+  );
+  const file = rows[0];
+  const allowed = file && (file.sender_id === req.user.id || file.recipient_id === req.user.id || req.user.is_admin);
+  if (!allowed) return res.status(404).json({ error: 'Attachment not found' });
+
+  // Always served as a download, never rendered, whatever the sender claimed the type was.
+  const asciiName = file.file_name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition',
+    `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(file.file_name)}`);
+  res.send(file.data);
 });
 
 app.put('/api/messages/:id/read', auth, async (req, res) => {
@@ -261,22 +319,39 @@ app.put('/api/messages/:id/read', auth, async (req, res) => {
   res.json({ success: true });
 });
 
-// Admin send message to user
-app.post('/api/messages/send', auth, upload.single('attachment'), async (req, res) => {
+// Send a message to another user, with up to MAX_ATTACHMENTS files (field "attachments").
+app.post('/api/messages/send', auth, uploadAttachments, async (req, res) => {
   const { recipient_id, subject, body, link } = req.body;
   if (!recipient_id || !subject || !body) return res.status(400).json({ error: 'recipient, subject and body required' });
 
-  let attachment_name = null, attachment_data = null;
-  if (req.file) {
-    attachment_name = req.file.originalname;
-    attachment_data = req.file.buffer.toString('base64');
-  }
+  const files = req.files || [];
+  const totalBytes = files.reduce((n, f) => n + f.size, 0);
+  if (totalBytes > MAX_ATTACHMENT_BYTES) return res.status(400).json({ error: 'Attachments can be at most 4 MB in total.' });
 
-  await run(
-    'INSERT INTO messages (sender_id, recipient_id, subject, body, attachment_name, attachment_data, link) VALUES (?,?,?,?,?,?,?)',
-    [req.user.id, parseInt(recipient_id), subject, body, attachment_name, attachment_data, link || null]
-  );
-  res.json({ success: true });
+  const recipientId = parseInt(recipient_id);
+  const recipient = (await query('SELECT id FROM users WHERE id = ?', [recipientId]))[0];
+  if (!recipient) return res.status(400).json({ error: 'Recipient not found' });
+
+  try {
+    await transaction(async tx => {
+      const { lastID } = await tx.run(
+        'INSERT INTO messages (sender_id, recipient_id, subject, body, link) VALUES (?,?,?,?,?)',
+        [req.user.id, recipientId, subject, body, link || null]
+      );
+      for (const f of files) {
+        // Browsers send multipart filenames as UTF-8, but busboy decodes them as latin1.
+        const name = Buffer.from(f.originalname, 'latin1').toString('utf8');
+        await tx.run(
+          'INSERT INTO message_attachments (message_id, file_name, mime_type, size, data) VALUES (?,?,?,?,?)',
+          [lastID, name, f.mimetype || null, f.size, f.buffer]
+        );
+      }
+    });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Send message error:', err);
+    res.status(500).json({ error: 'Could not send the message. Please try again.' });
+  }
 });
 
 // ── ADMIN ─────────────────────────────────────────────────────────────────────
@@ -303,13 +378,13 @@ app.put('/api/admin/users/:id/paid', adminAuth, async (req, res) => {
 
 app.get('/api/admin/messages', adminAuth, async (req, res) => {
   const msgs = await query(
-    `SELECT m.*, s.name as sender_name, r.name as recipient_name
+    `SELECT ${MSG_COLS}, s.name as sender_name, r.name as recipient_name
      FROM messages m
      LEFT JOIN users s ON s.id = m.sender_id
      LEFT JOIN users r ON r.id = m.recipient_id
      ORDER BY m.created_at DESC`
   );
-  res.json(msgs);
+  res.json(await withAttachments(msgs));
 });
 
 // ── USERS LIST (for messaging) ─────────────────────────────────────────────

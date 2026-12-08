@@ -1,0 +1,28 @@
+.fileList { list-style: none; padding: 0; margin: 0 0 0.6rem; border: 1px solid #E4E2DE; border-radius: 4px; }
+.fileRow {
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.45rem 0.7rem; border-bottom: 1px solid #E4E2DE; font-size: 0.85rem;
+}
+.fileRow:last-child { border-bottom: none; }
+.fileName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fileSize { color: #6B6B6B; font-size: 0.78rem; white-space: nowrap; }
+.removeBtn {
+  background: none; border: none; cursor: pointer; font-size: 1.1rem; line-height: 1;
+  color: #6B6B6B; padding: 0 4px;
+}
+.removeBtn:hover { color: #C8171A; }
+.addBtn { cursor: pointer; }
+.hint { color: #6B6B6B; font-size: 0.78rem; margin-top: 0.4rem; }
+.error { color: #C8171A; font-size: 0.82rem; margin-top: 0.4rem; }
+
+.links { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid #E4E2DE; }
+.linksTitle { font-size: 0.8rem; font-weight: 600; color: #6B6B6B; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.5rem; }
+.linkRow { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.attachBtn {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  background: #F5F4F2; border: 1px solid #E4E2DE; border-radius: 3px;
+  padding: 6px 12px; font-size: 0.85rem; cursor: pointer;
+  font-family: inherit; transition: border-color 0.15s;
+}
+.attachBtn:hover { border-color: #C8171A; }
+.attachBtn:disabled { opacity: 0.7; cursor: wait; }

@@ -60,6 +60,32 @@ async function initSchema() {
     )
   `);
 
+  // Files sent with messages. A message can have several. They are stored as
+  // raw bytes in their own table, so message lists never carry file contents.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS message_attachments (
+      id SERIAL PRIMARY KEY,
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      file_name TEXT NOT NULL,
+      mime_type TEXT,
+      size INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS message_attachments_message_id_idx ON message_attachments (message_id)');
+
+  // One-time move of the old single base64 attachment column into the table above.
+  await transaction(async tx => {
+    await tx.query(`
+      INSERT INTO message_attachments (message_id, file_name, size, data)
+      SELECT id, COALESCE(attachment_name, 'attachment'),
+             length(decode(attachment_data, 'base64')), decode(attachment_data, 'base64')
+      FROM messages WHERE attachment_data IS NOT NULL
+    `);
+    await tx.query('UPDATE messages SET attachment_data = NULL WHERE attachment_data IS NOT NULL');
+  });
+
   const { rows } = await pool.query('SELECT id FROM users WHERE is_admin = 1 LIMIT 1');
   if (!rows.length) {
     const hash = bcrypt.hashSync('admin123', 10);
@@ -90,4 +116,29 @@ async function run(sql, params = []) {
   return { lastID: res.rows[0]?.id };
 }
 
-module.exports = { getDb, query, run };
+// Runs fn inside BEGIN/COMMIT on one connection. fn gets { query, run } with
+// the same "?" placeholder style as the module-level helpers.
+async function transaction(fn) {
+  const client = await pool.connect();
+  const tx = {
+    query: async (sql, params = []) => (await client.query(toPgSql(sql), params)).rows,
+    run: async (sql, params = []) => {
+      const isInsert = /^\s*INSERT/i.test(sql);
+      const res = await client.query(toPgSql(sql) + (isInsert ? ' RETURNING id' : ''), params);
+      return { lastID: res.rows[0]?.id };
+    },
+  };
+  try {
+    await client.query('BEGIN');
+    const result = await fn(tx);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { getDb, query, run, transaction };

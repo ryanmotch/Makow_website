@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import SendMessageModal from '../components/SendMessageModal'
+import { AttachmentLinks } from '../components/Attachments'
 import styles from './Account.module.css'
 
 function fmtDT(s) {
@@ -10,12 +11,6 @@ function fmtDT(s) {
 }
 
 function MessageDetail({ msg, isInbox, onBack }) {
-  const downloadAttachment = () => {
-    const a = document.createElement('a')
-    a.href = `data:application/octet-stream;base64,${msg.attachment_data}`
-    a.download = msg.attachment_name
-    a.click()
-  }
   return (
     <div className={styles.msgDetail}>
       <button className={`btn btn-ghost btn-sm ${styles.backBtn}`} onClick={onBack}>← Back</button>
@@ -30,11 +25,7 @@ function MessageDetail({ msg, isInbox, onBack }) {
           🔗 {msg.link}
         </a>
       )}
-      {msg.attachment_name && (
-        <button onClick={downloadAttachment} className={styles.attachBtn}>
-          📎 {msg.attachment_name}
-        </button>
-      )}
+      <AttachmentLinks attachments={msg.attachments} />
     </div>
   )
 }
@@ -221,7 +212,14 @@ export default function Account() {
                   {tab === 'inbox' ? (m.sender_name || 'Makow Genealogy') : `To: ${m.recipient_name || 'Unknown'}`}
                 </div>
               </div>
-              <div className={styles.msgDate}>{fmtDT(m.created_at)}</div>
+              <div className={styles.msgDate}>
+                {m.attachments?.length > 0 && (
+                  <span className={styles.attachCount} title={m.attachments.map(a => a.file_name).join(', ')}>
+                    📎 {m.attachments.length}
+                  </span>
+                )}
+                {fmtDT(m.created_at)}
+              </div>
             </div>
           ))}
         </div>

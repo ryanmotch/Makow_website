@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { AttachmentPicker } from './Attachments'
 
 export default function SendMessageModal({ onClose, onSent }) {
   const { apiFetch } = useAuth()
   const [users, setUsers] = useState([])
   const [form, setForm] = useState({ recipient_id: '', subject: '', body: '', link: '' })
-  const [file, setFile] = useState(null)
+  const [files, setFiles] = useState([])
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
 
@@ -20,7 +21,7 @@ export default function SendMessageModal({ onClose, onSent }) {
     try {
       const fd = new FormData()
       Object.entries(form).forEach(([k, v]) => fd.append(k, v))
-      if (file) fd.append('attachment', file)
+      files.forEach(f => fd.append('attachments', f))
       await apiFetch('POST', '/messages/send', fd, true)
       onSent?.()
       onClose()
@@ -54,8 +55,8 @@ export default function SendMessageModal({ onClose, onSent }) {
             <input value={form.link} onChange={set('link')} placeholder="https://…" />
           </div>
           <div className="form-group">
-            <label>Attachment (optional)</label>
-            <input type="file" onChange={e => setFile(e.target.files[0])} />
+            <label>Files (optional)</label>
+            <AttachmentPicker files={files} onChange={setFiles} disabled={loading} />
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>Cancel</button>

@@ -40,7 +40,7 @@ npm run dev           # Runs on http://localhost:3000
 | `/contact` | Public | Contact form (stored to DB) |
 | `/register` | Public | Create account |
 | `/login` | Public | Sign in |
-| `/account` | Auth | Inbox, sent messages, send message |
+| `/account` | Auth | Inbox, sent messages, send message (with file attachments) |
 | `/polish-archives` | Auth + Paid | Polish vital records search |
 | `/admin` | Admin | Users, contacts, messages |
 
@@ -57,8 +57,8 @@ Premium users access `/polish-archives` which:
 users               (id, name, email, password, is_paid, is_admin, created_at)
 contact_submissions (id, name, email, phone, service, ancestry, time_period,
                      geographic_region, budget, message, status, created_at)
-messages            (id, sender_id, recipient_id, subject, body,
-                     attachment_name, attachment_data, link, is_read, created_at)
+messages            (id, sender_id, recipient_id, subject, body, link, is_read, created_at)
+message_attachments (id, message_id, file_name, mime_type, size, data BYTEA, created_at)
 ```
 `db.js` translates the app's SQLite-style `?` positional placeholders to
 Postgres `$1, $2, ...` and appends `RETURNING id` to inserts, so route
@@ -74,7 +74,8 @@ handlers use the same query style either way.
 | GET | /api/messages/inbox | User | Inbox |
 | GET | /api/messages/sent | User | Sent messages |
 | PUT | /api/messages/:id/read | User | Mark read |
-| POST | /api/messages/send | User | Send message (+ attachment) |
+| POST | /api/messages/send | User | Send message; up to 5 files in `attachments`, 4 MB total |
+| GET | /api/messages/attachments/:id | User | Download a file (sender, recipient or admin only) |
 | GET | /api/archives/search | Paid | Polish archives proxy |
 | GET | /api/admin/contacts | Admin | All form submissions |
 | PUT | /api/admin/contacts/:id/status | Admin | Update status |
