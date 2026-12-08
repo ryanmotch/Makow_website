@@ -378,6 +378,42 @@ app.put('/api/admin/users/:id/paid', adminAuth, async (req, res) => {
   res.json({ success: true });
 });
 
+// Permanently delete a member's account, with the messages and files they sent
+// or received. Admin accounts can't be deleted here. Any Stripe subscription
+// is cancelled first, so a deleted member is never billed again; their Stripe
+// customer record is kept for the payment history.
+app.delete('/api/admin/users/:id', adminAuth, async (req, res) => {
+  const id = parseInt(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid user' });
+  const user = (await query('SELECT id, is_admin, stripe_customer_id FROM users WHERE id = ?', [id]))[0];
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  if (user.is_admin) return res.status(400).json({ error: 'Admin accounts cannot be deleted' });
+
+  if (user.stripe_customer_id) {
+    try {
+      const subs = await stripe().subscriptions.list({ customer: user.stripe_customer_id, status: 'all', limit: 100 });
+      for (const s of subs.data) {
+        if (!['canceled', 'incomplete_expired'].includes(s.status)) await stripe().subscriptions.cancel(s.id);
+      }
+    } catch (err) {
+      console.error('Delete user: Stripe cancel error:', err);
+      return res.status(502).json({ error: 'Could not cancel their Stripe subscription, so the account was not deleted. Please try again.' });
+    }
+  }
+
+  try {
+    await transaction(async tx => {
+      // Attachments go with their messages (ON DELETE CASCADE).
+      await tx.run('DELETE FROM messages WHERE sender_id = ? OR recipient_id = ?', [id, id]);
+      await tx.run('DELETE FROM users WHERE id = ?', [id]);
+    });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Delete user error:', err);
+    res.status(500).json({ error: 'Could not delete the account. Please try again.' });
+  }
+});
+
 app.get('/api/admin/messages', adminAuth, async (req, res) => {
   const msgs = await query(
     `SELECT ${MSG_COLS}, s.name as sender_name, r.name as recipient_name

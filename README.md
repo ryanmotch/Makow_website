@@ -81,6 +81,7 @@ handlers use the same query style either way.
 | PUT | /api/admin/contacts/:id/status | Admin | Update status |
 | GET | /api/admin/users | Admin | All users |
 | PUT | /api/admin/users/:id/paid | Admin | Toggle paid access |
+| DELETE | /api/admin/users/:id | Admin | Delete a member (cancels Stripe subscription, removes their messages) |
 | GET | /api/admin/messages | Admin | All messages |
 | GET | /api/users | User | User list (for messaging) |
 | POST | /api/token/refresh | User | Re-issue JWT with current paid status |

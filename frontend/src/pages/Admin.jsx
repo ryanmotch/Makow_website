@@ -28,6 +28,23 @@ export default function Admin() {
       .finally(() => setLoading(false))
   }, [])
 
+  const deleteUser = async (user) => {
+    const ok = window.confirm(
+      `Permanently delete ${user.name} (${user.email})?\n\n` +
+      'This removes their account and every message and file they sent or received. ' +
+      (user.is_paid ? 'Their Stripe membership will be cancelled. ' : '') +
+      'This cannot be undone.'
+    )
+    if (!ok) return
+    try {
+      await apiFetch('DELETE', `/admin/users/${user.id}`)
+      setUsers(prev => prev.filter(u => u.id !== user.id))
+      setMessages(prev => prev.filter(m => m.sender_id !== user.id && m.recipient_id !== user.id))
+    } catch (ex) {
+      window.alert(ex.message)
+    }
+  }
+
   const togglePaid = async (user) => {
     await apiFetch('PUT', `/admin/users/${user.id}/paid`, { is_paid: !user.is_paid })
     setUsers(prev => prev.map(u => u.id === user.id ? { ...u, is_paid: user.is_paid ? 0 : 1 } : u))
@@ -141,6 +158,11 @@ export default function Admin() {
                     >
                       {u.is_paid ? 'Revoke Paid' : 'Grant Paid'}
                     </button>
+                    {!u.is_admin && (
+                      <button className="btn btn-sm btn-danger" style={{ marginLeft: 6 }} onClick={() => deleteUser(u)}>
+                        Delete
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
