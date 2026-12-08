@@ -155,9 +155,8 @@ app.post('/api/billing/checkout', auth, async (req, res) => {
     const base = frontendUrl(req);
     const session = await stripe().checkout.sessions.create({
       mode: 'subscription',
-      // Ask for cards explicitly rather than relying on the Dashboard's payment
-      // method settings, which had no USD method enabled and made Checkout fail.
-      payment_method_types: ['card'],
+      // Payment methods come from the Stripe Dashboard settings. (payment_method_types
+      // was removed in Stripe API version 2026-09-30 and makes Checkout fail.)
       customer: customerId,
       client_reference_id: String(user.id),
       line_items: [{
